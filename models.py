@@ -1,9 +1,10 @@
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 from datetime import datetime
 from database import Base
 
-# Why numeric DataType
+# Why numeric DataType?
 class Customer(Base):
     __tablename__ = "customers"
 
@@ -17,7 +18,7 @@ class Product(Base):
 
     id = Column(Integer, primary_key = True)
     name = Column(String)
-    price = Column(Integer)
+    price = Column(Numeric(10, 2), Nullable=False)
 
 class Order(Base):
     __tablename__ = "orders"
@@ -39,3 +40,16 @@ class OrderItem(Base):
     unit_price = Column(Numeric(10, 2), nullable=False)
 
     order = relationship("Order", back_populates="items")
+
+class Return(Base):
+    __tablename__ = "returns"
+
+    id = Column(Integer, primary_key=True)                 # one row per returned line
+    order_item_id = Column(Integer, ForeignKey("order_items.id"), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    refund_amount = Column(Numeric(10, 2), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    order_item = relationship("OrderItem", back_populates="returns")
+
+    
