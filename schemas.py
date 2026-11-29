@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from typing import Optional
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
@@ -11,11 +12,11 @@ Money = Annotated[Decimal, Field(max_digits=10, decimal_places=2, ge=0)]
 class CustomerCreate(BaseModel):
     name: str = Field(min_length=1)
     email: EmailStr                      # needs: pip install "pydantic[email]"
-    phone: str | None = None
+    phone: Optional[str] = None
 
 class CustomerRead(CustomerCreate):
     model_config = ConfigDict(from_attributes=True)
-    id: int
+    id: int 
 
 
 class ProductCreate(BaseModel):

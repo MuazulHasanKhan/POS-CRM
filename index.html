@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Simple POS</title>
+  <style>
+    body  { font-family: Arial, sans-serif; max-width: 950px; margin: 20px auto; }
+    table { border-collapse: collapse; width: 100%; margin: 10px 0 30px; }
+    th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+    input, select, button { padding: 6px; margin: 2px; }
+    pre   { background: #f4f4f4; padding: 10px; }
+  </style>
+</head>
+<body>
+
+<h1>Simple POS</h1>
+
+<!-- ===== Customers: create, list, update, delete ===== -->
+<h2>Customers</h2>
+<input id="cName" placeholder="Name">
+<input id="cEmail" placeholder="Email">
+<input id="cPhone" placeholder="Phone">
+<button id="cSave" onclick="saveCustomer()">Add</button>
+<button onclick="clearCustomerForm()">Clear</button>
+<table id="customers"></table>
+
+<!-- ===== Products: create, list, update, delete ===== -->
+<h2>Products</h2>
+<input id="pName" placeholder="Name">
+<input id="pPrice" placeholder="Price" type="number" step="0.01" min="0">
+<button id="pSave" onclick="saveProduct()">Add</button>
+<button onclick="clearProductForm()">Clear</button>
+<table id="products"></table>
+
+<!-- ===== New order: build a cart, then create the order ===== -->
+<h2>New Order</h2>
+<select id="oCustomer"></select>
+<!-- type a product name; the browser suggests matches from the datalist -->
+<input id="oProduct" list="productList" placeholder="Search product...">
+<datalist id="productList"></datalist>
+<input id="oQty" type="number" value="1" min="1" style="width:60px">
+<button onclick="addToCart()">Add to order</button>
+<table id="cart"></table>
+<button onclick="placeOrder()">Place order</button>
+<button onclick="clearCart()">Clear</button>
+
+<!-- ===== Orders: list, delete, return an item ===== -->
+<h2>Orders</h2>
+<!-- type a phone number to show only that customer's orders -->
+<input id="oSearch" list="phoneList" placeholder="Search by customer phone..." oninput="drawOrders()">
+<datalist id="phoneList"></datalist>
+<button onclick="oSearch.value = ''; drawOrders()">Show all</button>
+<table id="orders"></table>
+
+<!-- ===== Returns: list ===== -->
+<h2>Returns</h2>
+<table id="returns"></table>
+
+<!-- ===== Find one record by id (the GET /.../{id} endpoints) ===== -->
+<h2>Find by ID</h2>
+<select id="fType">
+  <option value="customers">Customer</option>
+  <option value="products">Product</option>
+  <option value="orders">Order</option>
+  <option value="returns">Return</option>
+</select>
+<input id="fId" type="number" placeholder="ID" style="width:80px">
+<button onclick="findById()">Find</button>
+<pre id="fResult"></pre>
+
+<script>
+const API = "http://127.0.0.1:8000";
+
+let customers = [], products = [];   // kept so we can show names instead of ids
+let orders = [];                     // kept so the phone search can filter without reloading
+let cart = [];                       // items for the next order
+let editingCustomerId = null;        // null = adding, a number = editing
+let editingProductId = null;
+
+// ---------- helpers ----------
+
+// call the API; show the server's error message if something goes wrong
+async function api(path, method = "GET", body) {
+  let res;
+  try {
+    res = await fetch(API + path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    alert("Cannot reach the server at " + API + ". Is uvicorn running?");
+    throw err;
+  }
+
+  // some errors (like a server crash) are plain text, not JSON
+  const text = await res.text();
+  const data = text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text;
+
+  if (!res.ok) {
+    let message = "Error " + res.status + ": " + text;
+    if (typeof data.detail === "string") {
+      message = data.detail;                       // e.g. "Customer not found"
+    } else if (Array.isArray(data.detail)) {
+      // validation errors (422): "email: value is not a valid email address"
+      message = data.detail.map(e => e.loc[e.loc.length - 1] + ": " + e.msg).join("\n");
+    }
+    alert(message);
+    throw new Error(message);
+  }
+  return data;
+}
+
+// draw a table: headers is a list of titles, rows is a list of lists
+function drawTable(id, headers, rows) {
+  const table = document.getElementById(id);
+  table.innerHTML = "";
+  const head = table.insertRow();
+  headers.forEach(h => head.insertCell().outerHTML = `<th>${h}</th>`);
+  rows.forEach(row => {
+    const tr = table.insertRow();
+    row.forEach(cell => {
+      const td = tr.insertCell();
+      if (Array.isArray(cell)) td.append(...cell);          // several buttons
+      else if (cell instanceof HTMLElement) td.append(cell); // one button
+      else td.textContent = cell;                            // plain text (safe)
+    });
+  });
+}
+
+// make a small button that runs a function when clicked
+function button(text, onClick) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.onclick = onClick;
+  return b;
+}
+
+// fill a <select> with options
+function fillSelect(id, items, label) {
+  const select = document.getElementById(id);
+  select.innerHTML = "";
+  items.forEach(item => select.add(new Option(label(item), item.id)));
+}
+
+function customerName(id) {
+  const c = customers.find(c => c.id === id);
+  return c ? c.name : "#" + id;
+}
+
+function customerPhone(id) {
+  const c = customers.find(c => c.id === id);
+  return c && c.phone ? c.phone : "";
+}
+
+// the server sends UTC times without a timezone, e.g. "2026-11-29T05:07:15";
+// add "Z" so the browser converts them to local time instead of misreading them
+function formatDate(value) {
+  const hasZone = value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value);
+  return new Date(hasZone ? value : value + "Z").toLocaleString();
+}
+
+function productName(id) {
+  const p = products.find(p => p.id === id);
+  return p ? p.name : "#" + id;
+}
+
+// ---------- load everything and redraw the page ----------
+async function refresh() {
+  customers = await api("/customers");      // GET /customers
+  products  = await api("/products");       // GET /products
+  orders = await api("/orders");            // GET /orders
+  const returns = await api("/returns");    // GET /returns
+
+  drawTable("customers", ["ID", "Name", "Email", "Phone", ""],
+    customers.map(c => [c.id, c.name, c.email, c.phone || "", [
+      button("Edit", () => editCustomer(c)),
+      button("Delete", () => remove("/customers/" + c.id)),
+    ]]));
+
+  drawTable("products", ["ID", "Name", "Price", ""],
+    products.map(p => [p.id, p.name, p.price, [
+      button("Edit", () => editProduct(p)),
+      button("Delete", () => remove("/products/" + p.id)),
+    ]]));
+
+  fillSelect("oCustomer", customers, c => c.name);
+  // suggestions for the product search box
+  productList.innerHTML = "";
+  products.forEach(p => productList.append(new Option(p.name + " - " + p.price, p.name)));
+
+  // suggestions for the phone search box
+  phoneList.innerHTML = "";
+  customers.filter(c => c.phone).forEach(c => phoneList.append(new Option(c.name, c.phone)));
+
+  drawOrders();
+
+  drawTable("returns", ["ID", "Order item", "Qty", "Refund", "Date"],
+    returns.map(r => [r.id, r.order_item_id, r.quantity, r.refund_amount,
+      formatDate(r.created_at)]));
+}
+
+// draw the orders table, keeping only orders whose customer's phone matches the search box
+function drawOrders() {
+  const typed = oSearch.value.trim();
+  const shown = orders.filter(o => {
+    if (typed === "") return true;                 // empty search: show everything
+    const c = customers.find(c => c.id === o.customer_id);
+    return c && c.phone && c.phone.includes(typed);
+  });
+
+  // one row per order item; order-level buttons on the order's first row
+  const orderRows = [];
+  shown.forEach(o => o.items.forEach((item, i) => orderRows.push([
+    i === 0 ? o.id : "",
+    i === 0 ? customerName(o.customer_id) : "",
+    i === 0 ? customerPhone(o.customer_id) : "",
+    i === 0 ? formatDate(o.created_at) : "",
+    productName(item.product_id),
+    item.quantity,
+    item.unit_price,
+    [
+      button("Return", () => returnItem(item)),
+      ...(i === 0 ? [button("Delete order", () => remove("/orders/" + o.id))] : []),
+    ],
+  ])));
+  drawTable("orders", ["Order", "Customer", "Phone", "Date", "Product", "Qty", "Unit price", ""], orderRows);
+}
+
+// DELETE /customers/{id}, /products/{id}, /orders/{id}
+async function remove(path) {
+  if (!confirm("Are you sure you want to delete this?")) return;
+  await api(path, "DELETE");
+  refresh();
+}
+
+// ---------- customers ----------
+
+// POST /customers (add) or PUT /customers/{id} (update)
+async function saveCustomer() {
+  const customer = { name: cName.value, email: cEmail.value, phone: cPhone.value || null };
+  if (editingCustomerId === null) {
+    await api("/customers", "POST", customer);
+  } else {
+    await api("/customers/" + editingCustomerId, "PUT", customer);
+  }
+  clearCustomerForm();
+  refresh();
+}
+
+// copy the customer into the form; the Add button becomes Save
+function editCustomer(c) {
+  cName.value = c.name;
+  cEmail.value = c.email;
+  cPhone.value = c.phone || "";
+  editingCustomerId = c.id;
+  cSave.textContent = "Save changes";
+}
+
+function clearCustomerForm() {
+  cName.value = cEmail.value = cPhone.value = "";
+  editingCustomerId = null;
+  cSave.textContent = "Add";
+}
+
+// ---------- products ----------
+
+// POST /products (add) or PUT /products/{id} (update)
+async function saveProduct() {
+  const product = { name: pName.value, price: pPrice.value };
+  if (editingProductId === null) {
+    await api("/products", "POST", product);
+  } else {
+    await api("/products/" + editingProductId, "PUT", product);
+  }
+  clearProductForm();
+  refresh();
+}
+
+function editProduct(p) {
+  pName.value = p.name;
+  pPrice.value = p.price;
+  editingProductId = p.id;
+  pSave.textContent = "Save changes";
+}
+
+function clearProductForm() {
+  pName.value = pPrice.value = "";
+  editingProductId = null;
+  pSave.textContent = "Add";
+}
+
+// ---------- new order ----------
+
+function addToCart() {
+  // find the product whose name matches what was typed (ignoring upper/lower case)
+  const typed = oProduct.value.trim().toLowerCase();
+  const product = products.find(p => p.name.toLowerCase() === typed);
+  if (!product) {
+    alert("No product named \"" + oProduct.value + "\"");
+    return;
+  }
+  const productId = product.id;
+  const qty = Number(oQty.value);
+  const existing = cart.find(item => item.product_id === productId);
+  if (existing) {
+    existing.quantity += qty;   // same product again: just increase the quantity
+  } else {
+    cart.push({ product_id: productId, quantity: qty });
+  }
+  oProduct.value = "";   // empty the search box, ready for the next product
+  drawCart();
+}
+
+function drawCart() {
+  drawTable("cart", ["Product", "Qty", ""],
+    cart.map((item, i) => [productName(item.product_id), item.quantity,
+      button("Remove", () => { cart.splice(i, 1); drawCart(); })]));
+}
+
+function clearCart() {
+  cart = [];
+  drawCart();
+}
+
+// POST /orders (the server looks up the prices itself)
+async function placeOrder() {
+  if (cart.length === 0) {
+    alert("Add at least one product first");
+    return;
+  }
+  await api("/orders", "POST", { customer_id: Number(oCustomer.value), items: cart });
+  clearCart();
+  refresh();
+}
+
+// ---------- returns ----------
+
+// POST /returns
+async function returnItem(item) {
+  const answer = prompt("How many to return? (ordered: " + item.quantity + ")", "1");
+  if (answer === null) return;   // Cancel clicked
+  const ret = await api("/returns", "POST", { order_item_id: item.id, quantity: Number(answer) });
+  alert("Refund: " + ret.refund_amount);
+  refresh();
+}
+
+// ---------- find by id ----------
+
+// GET /customers/{id}, /products/{id}, /orders/{id}, /returns/{id}
+async function findById() {
+  fResult.textContent = "";
+  const data = await api("/" + fType.value + "/" + fId.value);
+  fResult.textContent = JSON.stringify(data, null, 2);
+}
+
+refresh();
+</script>
+</body>
+</html>
