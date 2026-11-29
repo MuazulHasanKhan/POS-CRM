@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 import models, schemas
 
 
-# ---------- Customers ----------
+# Customers
 
 def get_customers(db: Session):
     return db.query(models.Customer).all()
@@ -39,7 +39,7 @@ def delete_customer(db: Session, customer_id: int):
     return db_customer
 
 
-# ---------- Products ----------
+# Products
 
 def get_products(db: Session):
     return db.query(models.Product).all()
@@ -72,7 +72,7 @@ def delete_product(db: Session, product_id: int):
     return db_product
 
 
-# ---------- Orders ----------
+# Orders 
 
 def get_orders(db: Session):
     return db.query(models.Order).all()
@@ -108,7 +108,7 @@ def delete_order(db: Session, order_id: int):
     return db_order
 
 
-# ---------- Returns ----------
+# Returns
 
 def get_returns(db: Session):
     return db.query(models.Return).all()
