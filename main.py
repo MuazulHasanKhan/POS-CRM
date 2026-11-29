@@ -13,7 +13,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI()
 
 # association rules for product recommendations, read once at startup
-RULES = recommendations.load_rules("rules.csv")
+RULES = recommendations.load_rules("final_rules.csv")
 
 # allow the frontend (opened from a different address) to call this API
 from fastapi.middleware.cors import CORSMiddleware

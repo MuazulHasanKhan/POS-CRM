@@ -2,18 +2,27 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>Simple POS</title>
+  <title> POS - CRM </title>
   <style>
     body  { font-family: Arial, sans-serif; max-width: 950px; margin: 20px auto; }
     table { border-collapse: collapse; width: 100%; margin: 10px 0 30px; }
     th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
     input, select, button { padding: 6px; margin: 2px; }
     pre   { background: #f4f4f4; padding: 10px; }
+    .hint { color: #777; margin: 6px 0 30px; }
+
+    /* suggestion dropdown under a search box */
+    .search-wrap { position: relative; display: inline-block; }
+    .suggest-box { position: absolute; top: 100%; left: 2px; z-index: 10; min-width: 280px;
+                   max-height: 240px; overflow-y: auto; background: white;
+                   border: 1px solid #ccc; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+    .suggest-item { padding: 7px 10px; cursor: pointer; }
+    .suggest-item:hover { background: #e8f4ff; }
   </style>
 </head>
 <body>
 
-<h1>Simple POS</h1>
+<h1> POS - CRM</h1>
 
 <!-- ===== Customers: create, list, update, delete ===== -->
 <h2>Customers</h2>
@@ -30,14 +39,23 @@
 <input id="pPrice" placeholder="Price" type="number" step="0.01" min="0">
 <button id="pSave" onclick="saveProduct()">Add</button>
 <button onclick="clearProductForm()">Clear</button>
+<br>
+<!-- type to see matching products (with Edit / Delete) -->
+<input id="pSearch" placeholder="Search products..." oninput="drawProducts()" style="width:300px">
 <table id="products"></table>
+<p id="pHint" class="hint"></p>
 
 <!-- ===== New order: build a cart, then create the order ===== -->
 <h2>New Order</h2>
 <select id="oCustomer"></select>
-<!-- type a product name; the browser suggests matches from the datalist -->
-<input id="oProduct" list="productList" placeholder="Search product...">
-<datalist id="productList"></datalist>
+<!-- type a product name; matching products drop down, click one to add it -->
+<span class="search-wrap">
+  <input id="oProduct" placeholder="Search product..." autocomplete="off"
+         oninput="suggestProducts()" onfocus="suggestProducts()"
+         onblur="hideSuggestions('oProductBox')"
+         onkeydown="if (event.key === 'Enter') addToCart()">
+  <div id="oProductBox" class="suggest-box" style="display:none"></div>
+</span>
 <input id="oQty" type="number" value="1" min="1" style="width:60px">
 <button onclick="addToCart()">Add to order</button>
 <table id="cart"></table>
@@ -52,8 +70,12 @@
 <!-- ===== Orders: list, delete, return an item ===== -->
 <h2>Orders</h2>
 <!-- type a phone number to show only that customer's orders -->
-<input id="oSearch" list="phoneList" placeholder="Search by customer phone..." oninput="drawOrders()">
-<datalist id="phoneList"></datalist>
+<span class="search-wrap">
+  <input id="oSearch" placeholder="Search by customer phone..." autocomplete="off"
+         oninput="drawOrders(); suggestPhones()" onfocus="suggestPhones()"
+         onblur="hideSuggestions('oSearchBox')">
+  <div id="oSearchBox" class="suggest-box" style="display:none"></div>
+</span>
 <button onclick="oSearch.value = ''; drawOrders()">Show all</button>
 <table id="orders"></table>
 
@@ -148,6 +170,36 @@ function fillSelect(id, items, label) {
   items.forEach(item => select.add(new Option(label(item), item.id)));
 }
 
+// show a dropdown of items under a search box; clicking one calls onPick(item)
+function showSuggestions(boxId, items, label, onPick) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = "";
+  if (items.length === 0) {
+    box.style.display = "none";
+    return;
+  }
+  items.slice(0, 10).forEach(item => {          // at most 10 suggestions
+    const div = document.createElement("div");
+    div.className = "suggest-item";
+    div.textContent = label(item);
+    // mousedown (not click) so it runs before the search box loses focus
+    div.onmousedown = event => { event.preventDefault(); onPick(item); };
+    box.append(div);
+  });
+  box.style.display = "block";
+}
+
+function hideSuggestions(boxId) {
+  document.getElementById(boxId).style.display = "none";
+}
+
+// products whose name contains the typed text (ignoring upper/lower case)
+function matchingProducts(text) {
+  const typed = text.trim().toLowerCase();
+  if (typed === "") return [];
+  return products.filter(p => p.name.toLowerCase().includes(typed));
+}
+
 function customerName(id) {
   const c = customers.find(c => c.id === id);
   return c ? c.name : "#" + id;
@@ -183,26 +235,44 @@ async function refresh() {
       button("Delete", () => remove("/customers/" + c.id)),
     ]]));
 
-  drawTable("products", ["ID", "Name", "Price", ""],
-    products.map(p => [p.id, p.name, p.price, [
-      button("Edit", () => editProduct(p)),
-      button("Delete", () => remove("/products/" + p.id)),
-    ]]));
+  drawProducts();
 
   fillSelect("oCustomer", customers, c => c.name);
-  // suggestions for the product search box
-  productList.innerHTML = "";
-  products.forEach(p => productList.append(new Option(p.name + " - " + p.price, p.name)));
-
-  // suggestions for the phone search box
-  phoneList.innerHTML = "";
-  customers.filter(c => c.phone).forEach(c => phoneList.append(new Option(c.name, c.phone)));
-
   drawOrders();
 
   drawTable("returns", ["ID", "Order item", "Qty", "Refund", "Date"],
     returns.map(r => [r.id, r.order_item_id, r.quantity, r.refund_amount,
       formatDate(r.created_at)]));
+}
+
+// Products section: show only the products matching the search box
+function drawProducts() {
+  const shown = matchingProducts(pSearch.value);
+  drawTable("products", ["ID", "Name", "Price", ""],
+    shown.map(p => [p.id, p.name, p.price, [
+      button("Edit", () => editProduct(p)),
+      button("Delete", () => remove("/products/" + p.id)),
+    ]]));
+  document.getElementById("products").style.display = shown.length ? "table" : "none";
+
+  if (pSearch.value.trim() === "") {
+    pHint.textContent = products.length + " products. Type a name to find one.";
+  } else if (shown.length === 0) {
+    pHint.textContent = "No product matches \"" + pSearch.value + "\".";
+  } else {
+    pHint.textContent = "";
+  }
+}
+
+// Orders: suggest customers whose phone contains what was typed
+function suggestPhones() {
+  const typed = oSearch.value.trim();
+  const matches = typed === "" ? [] : customers.filter(c => c.phone && c.phone.includes(typed));
+  showSuggestions("oSearchBox", matches, c => c.phone + " - " + c.name, c => {
+    oSearch.value = c.phone;
+    hideSuggestions("oSearchBox");
+    drawOrders();
+  });
 }
 
 // draw the orders table, keeping only orders whose customer's phone matches the search box
@@ -297,16 +367,30 @@ function clearProductForm() {
 
 // ---------- new order ----------
 
-function addToCart() {
-  // find the product whose name matches what was typed (ignoring upper/lower case)
-  const typed = oProduct.value.trim().toLowerCase();
-  const product = products.find(p => p.name.toLowerCase() === typed);
-  if (!product) {
-    alert("No product named \"" + oProduct.value + "\"");
-    return;
-  }
+// New Order: show matching products under the search box; clicking one adds it
+function suggestProducts() {
+  showSuggestions("oProductBox", matchingProducts(oProduct.value),
+    p => p.name + " - " + p.price,
+    p => pickProduct(p));
+}
+
+function pickProduct(product) {
   addProductToCart(product.id, Number(oQty.value));
   oProduct.value = "";   // empty the search box, ready for the next product
+  oQty.value = 1;
+  hideSuggestions("oProductBox");
+}
+
+// "Add to order" button / Enter key: exact name first, otherwise the top suggestion
+function addToCart() {
+  const typed = oProduct.value.trim().toLowerCase();
+  const product = products.find(p => p.name.toLowerCase() === typed)
+               || matchingProducts(oProduct.value)[0];
+  if (!product) {
+    alert("No product matches \"" + oProduct.value + "\"");
+    return;
+  }
+  pickProduct(product);
 }
 
 function addProductToCart(productId, qty) {
