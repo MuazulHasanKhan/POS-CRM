@@ -1,16 +1,19 @@
 # This is where the API is defined, exposing endpoints for the end user
 # Denotes the entry point for the API server
 # Defines the endpoints and their corresponding request handler
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal, engine, Base
-import models, schemas, crud
+import models, schemas, crud, recommendations
 from typing import List
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
+
+# association rules for product recommendations, read once at startup
+RULES = recommendations.load_rules("rules.csv")
 
 # allow the frontend (opened from a different address) to call this API
 from fastapi.middleware.cors import CORSMiddleware
@@ -179,3 +182,32 @@ def get_return(return_id: int, db: Session = Depends(get_db)):
     if db_return is None:
         raise HTTPException(status_code=404, detail="Return not found")
     return db_return
+
+
+# ---------------- Recommendations ----------------
+
+# 18. suggest products for the current cart, e.g. /recommendations?product_ids=1&product_ids=2
+@app.get("/recommendations", response_model=List[recommendations.Recommendation])
+def get_recommendations(product_ids: List[int] = Query(default=[]), limit: int = 5,
+                        db: Session = Depends(get_db)):
+    products = crud.get_products(db=db)
+    by_id = {p.id: p for p in products}
+    by_name = {p.name.strip().lower(): p for p in products}
+
+    # names of the products in the cart (rules use names, the cart uses ids)
+    cart_names = {by_id[i].name.strip().lower() for i in product_ids if i in by_id}
+    scores = recommendations.recommend(RULES, cart_names)
+
+    result = []
+    for name, (confidence, lift) in scores.items():
+        product = by_name.get(name)
+        if product is None:
+            continue   # rule mentions a product that is not in our Products table
+        result.append(recommendations.Recommendation(
+            id=product.id, name=product.name, price=product.price,
+            confidence=confidence, lift=lift,
+        ))
+
+    # best suggestions first
+    result.sort(key=lambda r: (r.confidence, r.lift), reverse=True)
+    return result[:limit]
