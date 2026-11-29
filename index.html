@@ -41,6 +41,11 @@
 <input id="oQty" type="number" value="1" min="1" style="width:60px">
 <button onclick="addToCart()">Add to order</button>
 <table id="cart"></table>
+<!-- suggestions from the association rules; updates whenever the cart changes -->
+<div id="recBox" style="display:none">
+  <h3>Customers also buy</h3>
+  <table id="recommendations"></table>
+</div>
 <button onclick="placeOrder()">Place order</button>
 <button onclick="clearCart()">Clear</button>
 
@@ -300,15 +305,17 @@ function addToCart() {
     alert("No product named \"" + oProduct.value + "\"");
     return;
   }
-  const productId = product.id;
-  const qty = Number(oQty.value);
+  addProductToCart(product.id, Number(oQty.value));
+  oProduct.value = "";   // empty the search box, ready for the next product
+}
+
+function addProductToCart(productId, qty) {
   const existing = cart.find(item => item.product_id === productId);
   if (existing) {
     existing.quantity += qty;   // same product again: just increase the quantity
   } else {
     cart.push({ product_id: productId, quantity: qty });
   }
-  oProduct.value = "";   // empty the search box, ready for the next product
   drawCart();
 }
 
@@ -316,6 +323,23 @@ function drawCart() {
   drawTable("cart", ["Product", "Qty", ""],
     cart.map((item, i) => [productName(item.product_id), item.quantity,
       button("Remove", () => { cart.splice(i, 1); drawCart(); })]));
+  loadRecommendations();
+}
+
+// GET /recommendations for the products in the cart
+async function loadRecommendations() {
+  if (cart.length === 0) {
+    recBox.style.display = "none";
+    return;
+  }
+  const params = new URLSearchParams();
+  cart.forEach(item => params.append("product_ids", item.product_id));
+  const recs = await api("/recommendations?" + params);
+
+  recBox.style.display = recs.length ? "block" : "none";
+  drawTable("recommendations", ["Product", "Price", "Bought together", ""],
+    recs.map(r => [r.name, r.price, Math.round(r.confidence * 100) + "% of the time",
+      button("Add", () => addProductToCart(r.id, 1))]));
 }
 
 function clearCart() {
