@@ -33,7 +33,7 @@ def get_db():
         db.close()
 
 
-# ---------------- Customers ----------------
+# Customers 
 
 # 1. create a customer
 @app.post("/customers", response_model=schemas.CustomerRead)
@@ -75,7 +75,7 @@ def delete_customer(customer_id: int, db: Session = Depends(get_db)):
     return {"message": "Customer deleted successfully"}
 
 
-# ---------------- Products ----------------
+# Products 
 
 # 6. create a product
 @app.post("/products", response_model=schemas.ProductRead)
@@ -117,7 +117,7 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     return {"message": "Product deleted successfully"}
 
 
-# ---------------- Orders ----------------
+#  Orders 
 # no update endpoint: crud has no update_order (orders are immutable once placed)
 
 # 11. create an order
@@ -162,7 +162,7 @@ def get_order_total(order_id: int, db: Session = Depends(get_db)):
     return {"order_id": order_id, "total": total}
 
 
-# ---------------- Returns ----------------
+# Returns 
 # only create and read: crud has no update/delete for returns
 
 # 15. create a return
@@ -191,7 +191,7 @@ def get_return(return_id: int, db: Session = Depends(get_db)):
     return db_return
 
 
-# ---------------- Recommendations ----------------
+#  Recommendations 
 
 # 18. suggest products for the current cart, e.g. /recommendations?product_ids=1&product_ids=2
 @app.get("/recommendations", response_model=List[recommendations.Recommendation])
