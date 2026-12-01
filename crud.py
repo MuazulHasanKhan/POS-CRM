@@ -103,7 +103,7 @@ def create_order(db: Session, order: schemas.OrderCreate):
 def delete_order(db: Session, order_id: int):
     db_order = get_order(db, order_id)
     if db_order:
-        db.delete(db_order)  # its items are deleted too (cascade)
+        db.delete(db_order)  
         db.commit()
     return db_order
 
@@ -139,3 +139,10 @@ def create_return(db: Session, ret: schemas.ReturnCreate):
     db.commit()
     db.refresh(db_return)
     return db_return
+
+def order_total(db: Session, order_id: int):
+    order = get_order(db, order_id)
+    if not order:
+        return None
+    total = sum(item.unit_price * item.quantity for item in order.items)
+    return total

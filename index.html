@@ -100,6 +100,7 @@ const API = "http://127.0.0.1:8000";
 
 let customers = [], products = [];   // kept so we can show names instead of ids
 let orders = [];                     // kept so the phone search can filter without reloading
+let orderTotals = {};                // order id -> total, from GET /orders/{id}/total
 let cart = [];                       // items for the next order
 let editingCustomerId = null;        // null = adding, a number = editing
 let editingProductId = null;
@@ -227,6 +228,12 @@ async function refresh() {
   customers = await api("/customers");      // GET /customers
   products  = await api("/products");       // GET /products
   orders = await api("/orders");            // GET /orders
+  // GET /orders/{id}/total for every order, all requests at the same time
+  orderTotals = {};
+  await Promise.all(orders.map(async o => {
+    const result = await api("/orders/" + o.id + "/total");
+    orderTotals[o.id] = result.total;
+  }));
   const returns = await api("/returns");    // GET /returns
 
   drawTable("customers", ["ID", "Name", "Email", "Phone", ""],
@@ -294,12 +301,13 @@ function drawOrders() {
     productName(item.product_id),
     item.quantity,
     item.unit_price,
+    i === 0 ? orderTotals[o.id] : "",
     [
       button("Return", () => returnItem(item)),
       ...(i === 0 ? [button("Delete order", () => remove("/orders/" + o.id))] : []),
     ],
   ])));
-  drawTable("orders", ["Order", "Customer", "Phone", "Date", "Product", "Qty", "Unit price", ""], orderRows);
+  drawTable("orders", ["Order", "Customer", "Phone", "Date", "Product", "Qty", "Unit price", "Order total", ""], orderRows);
 }
 
 // DELETE /customers/{id}, /products/{id}, /orders/{id}
@@ -437,7 +445,9 @@ async function placeOrder() {
     alert("Add at least one product first");
     return;
   }
-  await api("/orders", "POST", { customer_id: Number(oCustomer.value), items: cart });
+  const order = await api("/orders", "POST", { customer_id: Number(oCustomer.value), items: cart });
+  const result = await api("/orders/" + order.id + "/total");
+  alert("Order #" + order.id + " placed. Total: " + result.total);
   clearCart();
   refresh();
 }

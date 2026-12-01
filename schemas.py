@@ -8,6 +8,8 @@ from typing import Annotated
 # Reusable money type: exact Decimal, max 10 digits, 2 after the point
 Money = Annotated[Decimal, Field(max_digits=10, decimal_places=2, ge=0)]
 
+# Annotated alows us to add metadata to types, such as validation constraints for Pydantic fields
+
 
 class CustomerCreate(BaseModel):
     name: str = Field(min_length=1)

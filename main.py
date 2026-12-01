@@ -154,6 +154,13 @@ def delete_order(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Order not found")
     return {"message": "Order deleted successfully"}
 
+@app.get("/orders/{order_id}/total", response_model=schemas.OrderTotal)
+def get_order_total(order_id: int, db: Session = Depends(get_db)):
+    total = crud.order_total(db=db, order_id=order_id)
+    if total is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {"order_id": order_id, "total": total}
+
 
 # ---------------- Returns ----------------
 # only create and read: crud has no update/delete for returns
