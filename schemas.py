@@ -51,7 +51,11 @@ class OrderRead(BaseModel):
     id: int
     customer_id: int
     created_at: datetime
-    items: list[OrderItemRead]           # filled from the Order.items relationship
+    items: list[OrderItemRead]   
+    
+class OrderTotal(BaseModel):
+    order_id: int
+    total: Money        # filled from the Order.items relationship
 
 
 class ReturnCreate(BaseModel):

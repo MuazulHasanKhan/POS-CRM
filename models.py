@@ -28,7 +28,7 @@ class Order(Base):
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    items = relationship("OrderItem", back_populates="order") # helps in bidirectional synchronisation with OrderItem
+    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan") # helps in bidirectional synchronisation with OrderItem
 
                                         
 class OrderItem(Base):
